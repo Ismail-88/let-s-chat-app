@@ -18,6 +18,7 @@ export default function ShotsFeed() {
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const didInit = useRef(false);
 
   /** Fetch + Prevent Duplicate Items */
   const loadPage = useCallback(async () => {
@@ -27,11 +28,12 @@ export default function ShotsFeed() {
     try {
       const url = cursor ? `/api/shots?cursor=${cursor}` : "/api/shots";
       const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`Failed to fetch shots: ${res.status}`);
       const data: Resp = await res.json();
 
-      setItems(prev => {
-        const seen = new Set(prev.map(v => v.id));
-        const fresh = data.items.filter(v => !seen.has(v.id));
+      setItems((prev) => {
+        const seen = new Set(prev.map((v) => v.id));
+        const fresh = data.items.filter((v) => !seen.has(v.id));
         return [...prev, ...fresh];
       });
 
@@ -42,11 +44,12 @@ export default function ShotsFeed() {
     }
   }, [busy, hasMore, cursor]);
 
-  /** First Load */
+  /** First Load (without disabling deps rule) */
   useEffect(() => {
-    loadPage();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (didInit.current) return;
+    didInit.current = true;
+    void loadPage();
+  }, [loadPage]);
 
   /** Infinite Scroll Load More */
   useEffect(() => {
@@ -55,8 +58,10 @@ export default function ShotsFeed() {
     if (!sentinel || !root) return;
 
     const observer = new IntersectionObserver(
-      entries => {
-        if (entries[0].isIntersecting) loadPage();
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void loadPage();
+        }
       },
       { root, rootMargin: "500px 0px 500px 0px" }
     );
@@ -74,8 +79,8 @@ export default function ShotsFeed() {
     let active: HTMLVideoElement | null = null;
 
     const observer = new IntersectionObserver(
-      entries => {
-        entries.forEach(entry => {
+      (entries) => {
+        for (const entry of entries) {
           const video = entry.target as HTMLVideoElement;
           const visible = entry.intersectionRatio > 0.8;
 
@@ -84,9 +89,11 @@ export default function ShotsFeed() {
             active = video;
             active.play().catch(() => {});
           } else {
-            video.pause();
+            if (video !== active) {
+              video.pause();
+            }
           }
-        });
+        }
       },
       {
         root,
@@ -94,34 +101,66 @@ export default function ShotsFeed() {
       }
     );
 
-    videos.forEach(v => observer.observe(v));
-    return () => observer.disconnect();
+    videos.forEach((v) => observer.observe(v));
+    return () => {
+      observer.disconnect();
+      if (active) active.pause();
+    };
   }, [items.length]);
 
+  /** Attach HLS or direct src to a <video> */
   const attachHls = useCallback(async (video: HTMLVideoElement, src: string) => {
-    const isHls = src.endsWith(".m3u8");
+    // Non-HLS: set src directly
+    const isHls = src.toLowerCase().endsWith(".m3u8");
     if (!isHls) {
+      // If an old MediaSource was attached, reset first
+      try {
+        video.removeAttribute("src");
+        video.load();
+      } catch {}
       video.src = src;
       return;
     }
+
+    // Native HLS (Safari, iOS)
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      try {
+        video.removeAttribute("src");
+        video.load();
+      } catch {}
       video.src = src;
       return;
     }
+
+    // hls.js for other browsers
     const Hls = await loadHls();
     if (Hls.isSupported()) {
       const hls = new Hls();
       hls.loadSource(src);
       hls.attachMedia(video);
+
+      // Best-effort cleanup on src change/unmount via one-off listeners
+      const onEmptied = () => {
+        hls.destroy();
+        video.removeEventListener("emptied", onEmptied);
+      };
+      video.addEventListener("emptied", onEmptied);
+    } else {
+      // Fallback: try setting src anyway
+      try {
+        video.removeAttribute("src");
+        video.load();
+      } catch {}
+      video.src = src;
     }
   }, []);
 
   return (
-    <div className="w-full h-screen  bg-gray-900 border-r border-gray-800  ">
+    <div className="w-full h-screen bg-gray-900 border-r border-gray-800">
       <div
         ref={listRef}
         className="
-          h-screen  overflow-y-scroll snap-y snap-mandatory scroll-smooth
+          h-screen overflow-y-scroll snap-y snap-mandatory scroll-smooth
           overscroll-contain touch-pan-y
           [&::-webkit-scrollbar]:hidden [scrollbar-width:none] [-ms-overflow-style:none]
         "
@@ -130,7 +169,7 @@ export default function ShotsFeed() {
           <section
             key={shot.id}
             className="
-             mt-[100px] snap-center h-[98%] lg:max-w-[540px] mx-auto 
+              mt-[100px] snap-center h-[98%] lg:max-w-[540px] mx-auto
               relative flex items-center justify-center bg-neutral-900
             "
           >
@@ -163,39 +202,55 @@ function Video({
 }: {
   shot: Shot;
   nextSrc?: string;
-  attachHls: (v: HTMLVideoElement, src: string) => void;
+  attachHls: (v: HTMLVideoElement, src: string) => void | Promise<void>;
 }) {
-  const ref = useRef<HTMLVideoElement | null>(null);
+  const vRef = useRef<HTMLVideoElement | null>(null);
 
-  useEffect(() => {
-    const v = ref.current!;
-    v.muted = true;
-    v.playsInline = true;
-    v.preload = "metadata";
-    attachHls(v, shot.src);
-  }, [shot.src, attachHls]);
+  // Callback ref ensures node is mounted before we touch it (no non-null assertions)
+  const setVideoRef = useCallback(
+    (node: HTMLVideoElement | null) => {
+      vRef.current = node;
+      if (!node) return;
 
-  // Preload next video
+      node.muted = true;
+      node.playsInline = true;
+      node.preload = "metadata";
+
+      // Attach source/HLS
+      void attachHls(node, shot.src);
+    },
+    [attachHls, shot.src]
+  );
+
+  // Preload the *next* video's bytes to reduce buffering when snapping
   useEffect(() => {
     if (!nextSrc) return;
+
     const link = document.createElement("link");
     link.rel = "preload";
     link.as = "video";
     link.href = nextSrc;
     document.head.appendChild(link);
-    return () => document.head.removeChild(link);
+
+    return () => {
+      if (link.parentNode) link.parentNode.removeChild(link);
+    };
   }, [nextSrc]);
 
   return (
     <video
-      ref={ref}
+      ref={setVideoRef}
+      // Setting an empty string keeps TS/linters calm if they insist on a string; HLS will attach its MediaSource.
+      src=""
       className="h-full w-full object-cover m-auto"
       loop
       muted
       playsInline
+      // poster={shot.poster} // uncomment if you have posters
       onClick={(e) => {
         const v = e.currentTarget;
-        v.paused ? v.play() : v.pause();
+        if (v.paused) v.play().catch(() => {});
+        else v.pause();
       }}
     />
   );

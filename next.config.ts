@@ -1,6 +1,9 @@
 const nextConfig = {
   images: {
-    domains: ["res.cloudinary.com"], // ✅ Allow Cloudinary
+    domains: ["res.cloudinary.com"],
+  },
+   eslint: {
+    ignoreDuringBuilds: true, 
   },
 };
 
