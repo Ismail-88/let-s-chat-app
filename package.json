@@ -1,0 +1,44 @@
+{
+  "name": "sliver_chat_fe",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --turbopack -p 7000",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "format:check": "npx prettier --check .",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "@reduxjs/toolkit": "^2.8.2",
+    "@tanstack/react-query": "^5.80.5",
+    "axios": "^1.9.0",
+    "dayjs": "^1.11.13",
+    "emoji-picker-react": "^4.12.3",
+    "hls.js": "^1.6.14",
+    "js-cookie": "^3.0.5",
+    "lucide-react": "^0.513.0",
+    "next": "15.3.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-hot-toast": "^2.5.2",
+    "react-redux": "^9.2.0",
+    "socket.io-client": "^4.8.1",
+    "zod": "^3.25.55"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3",
+    "@tailwindcss/postcss": "^4",
+    "@types/js-cookie": "^3.0.6",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "daisyui": "^5.0.43",
+    "eslint": "^9",
+    "eslint-config-next": "15.3.1",
+    "prettier": "3.6.1",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  }
+}
