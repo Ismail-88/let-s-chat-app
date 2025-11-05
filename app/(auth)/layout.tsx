@@ -23,7 +23,7 @@ const Layout = ({
             <div className="flex justify-center mb-8">
               <MessageSquare className="w-16 h-16 text-white" />
             </div>
-            <h1 className="text-5xl font-bold mb-6">Let's Chat</h1>
+            <h1 className="text-5xl font-bold mb-6">{`Let's Chat`}</h1>
             <p className="text-xl text-blue-100 max-w-lg mx-auto mb-8">
               Create your account and start connecting with people around the world in our
               next-generation messaging platform.

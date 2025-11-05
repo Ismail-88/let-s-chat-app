@@ -47,17 +47,39 @@ const BillSplitModal: React.FC<BillSplitModalProps> = ({ id }) => {
   }, [currentUserId, currentUserName]);
   // Contact search using server search intersected with contacts
   const { data: searchResults } = useSearchUsers(debouncedSearch);
-  const filteredContacts = useMemo(() => {
-    const q = debouncedSearch.trim();
-    // If no query, show nothing (hide list until user types)
-    if (!q) return [] as Array<{ _id: string; fullname: string; username?: string; avatar?: string }>;
-    const results: Array<{ _id: string; fullname: string; username?: string; avatar?: string }> =
-      (searchResults?.data as any[]) || [];
-    if (!Array.isArray(results) || results.length === 0) return [];
-    const contactIds = new Set(contacts.map((c) => c._id));
-    // Intersect global search with contacts
-    return results.filter((u) => contactIds.has(u._id) && u._id !== currentUserId);
-  }, [contacts, debouncedSearch, searchResults, currentUserId]);
+type UserLite = {
+  _id: string;
+  fullname: string;
+  username?: string;
+  avatar?: string;
+};
+
+// If `contacts` can be undefined/null, memoize a safe fallback ONCE.
+// If it's always an array, keep `contactsSafe = contacts`.
+const contactsSafe: UserLite[] = useMemo(
+  () => (Array.isArray(contacts) ? contacts : []),
+  [contacts]
+);
+
+const filteredContacts = useMemo<UserLite[]>(() => {
+  const q = debouncedSearch.trim();
+
+  // If no query, show nothing (hide list until user types)
+  if (!q) return [];
+
+  // Narrow searchResults?.data safely to UserLite[]
+  const raw = searchResults?.data;
+  const results: UserLite[] = Array.isArray(raw) ? (raw as UserLite[]) : [];
+
+  if (results.length === 0) return [];
+
+  // Build a Set from stable, memoized contacts
+  const contactIds = new Set(contactsSafe.map((c) => c._id));
+
+  // Intersect global search with contacts and exclude current user
+  return results.filter((u) => contactIds.has(u._id) && u._id !== currentUserId);
+  // Keep everything used inside memo in the deps:
+}, [contactsSafe, debouncedSearch, searchResults?.data, currentUserId]);
 
   const parsedTotal = useMemo(() => {
     const n = Number(totalAmount);
